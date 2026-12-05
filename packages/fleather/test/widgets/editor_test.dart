@@ -420,6 +420,80 @@ void main() {
       expect(find.byType(SystemContextMenu), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('Hiding system context menu keeps selection handles',
+        (tester) async {
+      prepareClipboard();
+
+      final editor = EditorSandBox(
+        tester: tester,
+        document: ParchmentDocument.fromDelta(Delta()..insert('Test text\n')),
+        autofocus: true,
+        appBuilder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(supportsShowingSystemContextMenu: true),
+          child: child!,
+        ),
+      );
+      await editor.pump();
+
+      final word =
+          tester.getTopLeft(find.byType(RawEditor)) + const Offset(20, 10);
+      await tester.tapAt(word);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(word);
+      await tester.pumpAndSettle();
+      expect(editor.selection.isCollapsed, isFalse);
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+      expect(editor.findSelectionHandles(), findsNWidgets(2));
+
+      // iOS dismisses the system menu when a selection handle is touched.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.platform.name,
+        SystemChannels.platform.codec.encodeMethodCall(
+            const MethodCall('ContextMenu.onDismissSystemContextMenu')),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+
+      expect(editor.findSelectionHandles(), findsNWidgets(2));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('Selection handle can be dragged in a non-scrollable editor',
+        (tester) async {
+      final editor = EditorSandBox(
+        tester: tester,
+        document: ParchmentDocument.fromDelta(
+            Delta()..insert('alpha beta gamma delta epsilon\n')),
+        scrollable: false,
+      );
+      await editor.pump();
+
+      final word =
+          tester.getTopLeft(find.byType(RawEditor)) + const Offset(20, 10);
+      await tester.tapAt(word);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(word);
+      await tester.pumpAndSettle();
+      expect(editor.selection,
+          const TextSelection(baseOffset: 0, extentOffset: 5));
+
+      final endHandle = tester.getCenter(find.descendant(
+          of: editor.findSelectionHandles().last,
+          matching: find.byType(RawGestureDetector)));
+      final gesture = await tester.startGesture(endHandle);
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(12, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(editor.selection.baseOffset, 0);
+      expect(editor.selection.extentOffset, greaterThan(5));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets(
         'Does not use system context menu on iOS when editor is read-only',
         (tester) async {
