@@ -1376,7 +1376,19 @@ class RawEditorState extends EditorState
   }
 
   void _updateSelectionOverlayForScroll() {
-    _selectionOverlay?.updateForScroll();
+    if (_selectionOverlay == null) return;
+    // When the document changed since the last build (see
+    // _didChangeTextEditingValue), RenderEditor's child list does not reflect
+    // the new document node structure yet. Reading the selection's metrics
+    // from it would fail for a position in a line or block that has no render
+    // object, so we wait for the frame that rebuilds it.
+    if (context case final Element element when element.dirty) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _selectionOverlay?.updateForScroll();
+      });
+      return;
+    }
+    _selectionOverlay!.updateForScroll();
   }
 
   // State lifecycle:

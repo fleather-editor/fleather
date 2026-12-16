@@ -252,6 +252,57 @@ void main() {
       expect(toolbarTop.dy, greaterThan(90));
     });
 
+    testWidgets(
+        'Scrolling before the editor rebuilt for a new line does not throw',
+        (tester) async {
+      final delta = Delta();
+      for (int i = 0; i < 30; i++) {
+        delta
+          ..insert('Test')
+          ..insert('\n', {'block': 'ul'});
+      }
+      final scrollController = ScrollController();
+      final controller =
+          FleatherController(document: ParchmentDocument.fromDelta(delta));
+      final editor = MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                child: FleatherEditor(
+                  controller: controller,
+                  scrollController: scrollController,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(editor);
+      // Double tap a word so that the selection overlay is displayed
+      final firstLine =
+          tester.getTopLeft(find.text('Test', findRichText: true).first) +
+              const Offset(10, 5);
+      await tester.tapAt(firstLine);
+      await tester.tapAt(firstLine);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextSelectionToolbar), findsOneWidget);
+
+      // Add a line to the block and scroll before the next frame: the scroll
+      // listener runs while the block's render children do not include the
+      // new line yet.
+      controller.replaceText(2, 0, '\n',
+          selection: const TextSelection(baseOffset: 0, extentOffset: 5));
+      scrollController.jumpTo(10);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(scrollController.offset, 10);
+      // Let the history throttle timer started by the edit fire
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     group('FleatherTheme', () {
       testWidgets('allows merging attribute theme data', (tester) async {
         var delta = Delta()
