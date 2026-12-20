@@ -368,12 +368,22 @@ extension HistoryHandler on FleatherController {
 
   /// Sets current document state to it's previous state, if any.
   void undo() {
+    _flushHistory();
     _update(_history.undo());
   }
 
   /// Sets current document state to it's next state, if any.
   void redo() {
+    _flushHistory();
     _update(_history.redo());
+  }
+
+  // Records the change waiting for the throttle, if any, so that the history is
+  // in sync with the document before moving through it.
+  void _flushHistory() {
+    if (!(_throttleTimer?.isActive ?? false)) return;
+    _throttleTimer!.cancel();
+    _history.push(document.toDelta());
   }
 
   void _update(Delta? changeDelta) {
@@ -401,33 +411,26 @@ typedef _Throttleable<T> = void Function(T currentArg);
 typedef _Throttled<T> = Timer Function(T currentArg);
 
 /// Returns a _Throttled that will call through to the given function only a
-/// maximum of once per duration.
+/// maximum of once per duration, with the latest argument received.
+///
+/// Canceling the returned [Timer] drops the pending call; the next call starts
+/// a new one.
 ///
 /// Only works for functions that take exactly one argument and return void.
 _Throttled<T> _throttle<T>({
   required Duration duration,
   required _Throttleable<T> function,
-  // If true, calls at the start of the timer.
-  bool leadingEdge = false,
 }) {
   Timer? timer;
-  bool calledDuringTimer = false;
   late T arg;
 
   return (T currentArg) {
     arg = currentArg;
-    if (timer != null) {
-      calledDuringTimer = true;
+    if (timer != null && timer!.isActive) {
       return timer!;
     }
-    if (leadingEdge) {
-      function(arg);
-    }
-    calledDuringTimer = false;
     timer = Timer(duration, () {
-      if (!leadingEdge || calledDuringTimer) {
-        function(arg);
-      }
+      function(arg);
       timer = null;
     });
     return timer!;
