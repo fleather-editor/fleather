@@ -36,6 +36,12 @@ class FleatherShortcuts extends Shortcuts {
         ToggleItalicStyleIntent(),
     SingleActivator(LogicalKeyboardKey.keyU, control: true):
         ToggleUnderlineStyleIntent(),
+    // On the web, Flutter leaves these two to the browser, which only changes
+    // the hidden input element and not the document.
+    SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+        UndoTextIntent(SelectionChangedCause.keyboard),
+    SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true):
+        RedoTextIntent(SelectionChangedCause.keyboard),
     SingleActivator(LogicalKeyboardKey.tab, control: false):
         AddIndentationIntent(),
     SingleActivator(LogicalKeyboardKey.tab, shift: true):

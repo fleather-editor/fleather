@@ -86,6 +86,47 @@ void main() {
     expect(controller.document.toDelta(), exp);
   }
 
+  // On the web, the default shortcuts of Flutter leave Ctrl+Z and Ctrl+Shift+Z
+  // to the browser. The [Shortcuts] above the editor reproduces this on any platform.
+  Future<void> testUndoRedo(WidgetTester tester) async {
+    const ignore = DoNothingAndStopPropagationTextIntent();
+    final controller = FleatherController(
+        document: ParchmentDocument.fromDelta(Delta()..insert('one\n')));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Shortcuts(
+          shortcuts: <ShortcutActivator, Intent>{
+            for (final shift in [false, true])
+              SingleActivator(LogicalKeyboardKey.keyZ,
+                  control: true, shift: shift): ignore,
+          },
+          child: FleatherEditor(controller: controller),
+        ),
+      ),
+    ));
+    await tester
+        .tapAt(tester.getTopLeft(find.byType(RawEditor)) + const Offset(1, 1));
+    await tester.pump();
+    controller.replaceText(3, 0, ' two',
+        selection: const TextSelection.collapsed(offset: 7));
+    await tester.pump(throttleDuration);
+
+    Future<void> sendZ({bool shift = false}) async {
+      const controlKey = LogicalKeyboardKey.control;
+      await tester.sendKeyDownEvent(controlKey);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyUpEvent(controlKey);
+      await tester.pumpAndSettle();
+    }
+
+    await sendZ();
+    expect(controller.document.toPlainText(), 'one\n');
+    await sendZ(shift: true);
+    expect(controller.document.toPlainText(), 'one two\n');
+  }
+
   group('(macos) Shortcuts', () {
     testWidgets('(macos) Toggle bold', (tester) async {
       await testToggle(tester, ParchmentAttribute.bold, true);
@@ -109,6 +150,10 @@ void main() {
   });
 
   group('(Windows) Shortcuts', () {
+    testWidgets('(Windows) Undo and redo', (tester) async {
+      await testUndoRedo(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     testWidgets('(Windows) Toggle bold', (tester) async {
       await testToggle(tester, ParchmentAttribute.bold, true);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
