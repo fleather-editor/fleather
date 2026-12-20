@@ -423,6 +423,26 @@ void main() {
         });
       });
 
+      test('redoes a line added at the end', () {
+        fakeAsync((async) {
+          controller.replaceText(0, 0, 'one',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration);
+          controller.replaceText(3, 0, '\n',
+              selection: const TextSelection.collapsed(offset: 4));
+          controller.replaceText(4, 0, 'two',
+              selection: const TextSelection.collapsed(offset: 7));
+          async.elapse(throttleDuration);
+
+          controller.undo();
+          expect(controller.document.toPlainText(), 'one\n');
+          controller.redo();
+          expect(controller.document.toPlainText(), 'one\ntwo\n');
+          expect(
+              controller.selection, const TextSelection.collapsed(offset: 7));
+        });
+      });
+
       test('undoes too many times', () {
         fakeAsync((async) {
           controller.compose(Delta()..insert('Hello world'));

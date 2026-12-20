@@ -92,7 +92,7 @@ class HistoryStack {
 
   /// Add a new document state change to the stack.
   void push(Delta newState) {
-    final redoDelta = _currentState.diff(newState);
+    final redoDelta = _diff(_currentState, newState);
 
     if (redoDelta.isEmpty) return;
 
@@ -115,6 +115,25 @@ class HistoryStack {
     }
     _list.add(_Change(undoDelta, redoDelta));
     _currentIndex = _list.length - 1;
+  }
+
+  /// Returns the change leading from document state [from] to [to].
+  ///
+  /// A document always ends with a line break and nothing can be inserted after
+  /// it, whereas a plain diff may do so when lines are added or removed at the
+  /// end. The last line break is hence left out of the diff, and only its change
+  /// in attributes is added.
+  static Delta _diff(Delta from, Delta to) {
+    int lengthOf(Iterable<Operation> operations) =>
+        operations.fold(0, (length, op) => length + op.length);
+
+    final fromEnd = lengthOf(from.toList()) - 1;
+    final toEnd = lengthOf(to.toList()) - 1;
+
+    final change = from.slice(0, fromEnd).diff(to.slice(0, toEnd));
+    final covered = lengthOf(change.toList().where((op) => !op.isInsert));
+    change.retain(fromEnd - covered);
+    return change.concat(from.slice(fromEnd).diff(to.slice(toEnd)))..trim();
   }
 
   /// Returns the current [_Change] to apply to current document to reach desired
@@ -182,7 +201,18 @@ class HistoryStack {
     // if change is a change in format, selection must cover the rest of the
     // change
     if (lastOp.isRetain && lastOp.attributes != null) {
-      extentOffset = changeDelta.textLength;
+      final operations = changeDelta.toList();
+      final lastEdit = operations.lastIndexWhere((op) => !op.isRetain);
+      if (lastEdit == -1) {
+        extentOffset = changeDelta.textLength;
+      } else {
+        // text is changed as well, cursor is set at the end of the text change
+        baseOffset = operations
+            .take(lastEdit + 1)
+            .where((op) => !op.isDelete)
+            .fold(0, (offset, op) => offset + op.length);
+        extentOffset = baseOffset;
+      }
     }
     // if change is an insertion, cursor is set at the end of the insertion
     if (lastOp.isInsert) {
