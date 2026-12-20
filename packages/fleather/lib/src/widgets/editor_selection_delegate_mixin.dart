@@ -28,6 +28,12 @@ mixin RawEditorStateSelectionDelegateMixin on EditorState
   @override
   void bringIntoView(TextPosition position) {
     final localRect = renderEditor.getLocalRectForCaret(position);
+    // A non-scrollable editor does not attach its scroll controller; reveal
+    // the caret through the enclosing scrollable instead.
+    if (!scrollController.hasClients) {
+      renderEditor.showOnScreen(rect: localRect);
+      return;
+    }
     final targetOffset = _getOffsetToRevealCaret(localRect, position);
 
     scrollController.jumpTo(targetOffset.offset);

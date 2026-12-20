@@ -28,7 +28,10 @@ class SystemContextMenu extends StatefulWidget {
       anchor: Rect.fromPoints(anchors.primaryAnchor,
           anchors.secondaryAnchor ?? anchors.primaryAnchor),
       items: items ?? getDefaultItems(editorState),
-      onSystemHide: editorState.hideToolbar,
+      // Hide only the toolbar, as EditableText does. iOS hides the system
+      // context menu as soon as a selection handle is touched; hiding the
+      // handles too removed the handle from under the finger.
+      onSystemHide: () => editorState.hideToolbar(false),
     );
   }
 
