@@ -1376,19 +1376,7 @@ class RawEditorState extends EditorState
   }
 
   void _updateSelectionOverlayForScroll() {
-    if (_selectionOverlay == null) return;
-    // When the document changed since the last build (see
-    // _didChangeTextEditingValue), RenderEditor's child list does not reflect
-    // the new document node structure yet. Reading the selection's metrics
-    // from it would fail for a position in a line or block that has no render
-    // object, so we wait for the frame that rebuilds it.
-    if (context case final Element element when element.dirty) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _selectionOverlay?.updateForScroll();
-      });
-      return;
-    }
-    _selectionOverlay!.updateForScroll();
+    _selectionOverlay?.updateForScroll();
   }
 
   // State lifecycle:
@@ -1509,6 +1497,8 @@ class RawEditorState extends EditorState
     super.dispose();
   }
 
+  bool _selectionOverlayUpdateScheduled = false;
+
   void _didChangeTextEditingValue() {
     _showCaretOnScreen();
     updateRemoteValueIfNeeded();
@@ -1530,9 +1520,15 @@ class RawEditorState extends EditorState
     // When a new document node is added or removed due to a line/block
     // insertion or deletion, we must wait for next frame the ensure the
     // RenderEditor's child list reflects the new document node structure
-    SchedulerBinding.instance.addPersistentFrameCallback((timeStamp) {
-      _updateOrDisposeSelectionOverlayIfNeeded();
-    });
+    if (!_selectionOverlayUpdateScheduled) {
+      _selectionOverlayUpdateScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _selectionOverlayUpdateScheduled = false;
+        if (!mounted) return;
+        _updateOrDisposeSelectionOverlayIfNeeded();
+        _selectionOverlay?.updateMetrics();
+      });
+    }
     _verticalSelectionUpdateAction.stopCurrentVerticalRunIfSelectionChanges();
   }
 
@@ -1719,11 +1715,13 @@ class RawEditorState extends EditorState
     if (!mounted) {
       return;
     }
+    // Any metrics change (keyboard, rotation, window resize) can move the
+    // selection, so measure it again once the new layout is available.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _selectionOverlay?.updateMetrics();
+    });
     final bottomViewInset = View.of(context).viewInsets.bottom;
     if (_lastBottomViewInset != bottomViewInset) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        _selectionOverlay?.updateForScroll();
-      });
       if (_lastBottomViewInset < bottomViewInset) {
         // Because the metrics change signal from engine will come here every frame
         // (on both iOS and Android). So we don't need to show caret with animation.
@@ -2126,6 +2124,15 @@ class RawEditorState extends EditorState
     if (renderEditor.lastSecondaryTapDownPosition != null) {
       return TextSelectionToolbarAnchors(
           primaryAnchor: renderEditor.lastSecondaryTapDownPosition!);
+    }
+    // The toolbar can be built before the render tree reflects the latest
+    // document, so use the metrics last measured by the overlay.
+    final overlay = _selectionOverlay;
+    if (overlay != null && overlay.contentEndpoints.isNotEmpty) {
+      return _textSelectionToolbarAnchorsFromSelection(
+          startGlyphHeight: overlay.smallestLineHeight,
+          endGlyphHeight: overlay.smallestLineHeight,
+          selectionEndpoints: overlay.contentEndpoints);
     }
     final selection = textEditingValue.selection;
     // Find the horizontal midpoint, just above the selected text.

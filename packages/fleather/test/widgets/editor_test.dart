@@ -252,55 +252,132 @@ void main() {
       expect(toolbarTop.dy, greaterThan(90));
     });
 
-    testWidgets(
-        'Scrolling before the editor rebuilt for a new line does not throw',
-        (tester) async {
-      final delta = Delta();
-      for (int i = 0; i < 30; i++) {
-        delta
-          ..insert('Test')
-          ..insert('\n', {'block': 'ul'});
-      }
-      final scrollController = ScrollController();
-      final controller =
-          FleatherController(document: ParchmentDocument.fromDelta(delta));
-      final editor = MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              Expanded(
-                child: FleatherEditor(
-                  controller: controller,
-                  scrollController: scrollController,
+    group('Selection overlay while the render tree is stale', () {
+      late FleatherController controller;
+      late ScrollController scrollController;
+
+      Future<void> pumpEditorWithToolbar(WidgetTester tester,
+          {VoidCallback? earlyListener}) async {
+        final delta = Delta();
+        for (int i = 0; i < 60; i++) {
+          delta
+            ..insert('Test')
+            ..insert('\n', {'block': 'ul'});
+        }
+        scrollController = ScrollController();
+        controller =
+            FleatherController(document: ParchmentDocument.fromDelta(delta));
+        if (earlyListener != null) controller.addListener(earlyListener);
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const SizedBox(height: 150),
+                Expanded(
+                  child: FleatherEditor(
+                    controller: controller,
+                    scrollController: scrollController,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
-      await tester.pumpWidget(editor);
-      // Double tap a word so that the selection overlay is displayed
-      final firstLine =
-          tester.getTopLeft(find.text('Test', findRichText: true).first) +
-              const Offset(10, 5);
-      await tester.tapAt(firstLine);
-      await tester.tapAt(firstLine);
-      await tester.pumpAndSettle();
-      expect(find.byType(TextSelectionToolbar), findsOneWidget);
+        ));
+        // Double tap a word so that the selection overlay is displayed
+        final word =
+            tester.getTopLeft(find.text('Test', findRichText: true).at(5)) +
+                const Offset(10, 5);
+        await tester.tapAt(word);
+        await tester.tapAt(word);
+        await tester.pumpAndSettle();
+        expect(find.byType(TextSelectionToolbar), findsOneWidget);
+      }
 
-      // Add a line to the block and scroll before the next frame: the scroll
-      // listener runs while the block's render children do not include the
-      // new line yet.
-      controller.replaceText(2, 0, '\n',
+      // Adds a line to the block: its render object only exists next frame.
+      void insertLine() => controller.replaceText(2, 0, '\n',
           selection: const TextSelection(baseOffset: 0, extentOffset: 5));
-      scrollController.jumpTo(10);
-      expect(tester.takeException(), isNull);
 
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(scrollController.offset, 10);
-      // Let the history throttle timer started by the edit fire
-      await tester.pump(const Duration(seconds: 1));
+      Future<void> settle(WidgetTester tester) async {
+        await tester.pumpAndSettle();
+        // Let the history throttle timer started by the edit fire
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+      }
+
+      double toolbarTop(WidgetTester tester) =>
+          tester.getTopLeft(find.byType(TextButton).first).dy;
+
+      testWidgets('scrolling after an edit does not throw', (tester) async {
+        await pumpEditorWithToolbar(tester);
+        insertLine();
+        scrollController.jumpTo(10);
+        expect(tester.takeException(), isNull);
+        await settle(tester);
+        expect(scrollController.offset, 10);
+      });
+
+      testWidgets('scrolling before an edit does not throw', (tester) async {
+        await pumpEditorWithToolbar(tester);
+        scrollController.jumpTo(10);
+        insertLine();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await settle(tester);
+      });
+
+      testWidgets(
+          'scrolling from a controller listener added before the editor '
+          'does not throw', (tester) async {
+        var scrollOnChange = false;
+        await pumpEditorWithToolbar(tester, earlyListener: () {
+          if (scrollOnChange) {
+            scrollOnChange = false;
+            scrollController.jumpTo(10);
+          }
+        });
+        scrollOnChange = true;
+        insertLine();
+        expect(tester.takeException(), isNull);
+        await settle(tester);
+      });
+
+      testWidgets('an edit during a scroll animation does not throw',
+          (tester) async {
+        await pumpEditorWithToolbar(tester);
+        scrollController.animateTo(200,
+            duration: const Duration(milliseconds: 300), curve: Curves.linear);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        insertLine();
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(tester.takeException(), isNull);
+        await settle(tester);
+      });
+
+      testWidgets('toolbar follows the scroll in the same frame',
+          (tester) async {
+        await pumpEditorWithToolbar(tester);
+        final top = toolbarTop(tester);
+        scrollController.jumpTo(20);
+        await tester.pump();
+        expect(toolbarTop(tester), top - 20);
+      });
+
+      testWidgets('toolbar is positioned again when the window is resized',
+          (tester) async {
+        addTearDown(tester.view.reset);
+        await pumpEditorWithToolbar(tester);
+        // Wrap a long line above the selection by narrowing the window
+        controller.replaceText(0, 0, 'word ' * 12);
+        await tester.pumpAndSettle();
+        final top = toolbarTop(tester);
+        tester.view.physicalSize = const Size(400, 600) * 3;
+        await tester.pumpAndSettle();
+        expect(toolbarTop(tester), greaterThan(top));
+        await settle(tester);
+      });
     });
 
     group('FleatherTheme', () {
