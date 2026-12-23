@@ -100,6 +100,16 @@ void main() {
             redoOffset: 7);
       });
 
+      test('changing only the style of the last line', () {
+        verify(
+            Delta()..insert('one\ntwo\n'),
+            Delta()
+              ..insert('one\ntwo')
+              ..insert('\n', h1),
+            undoOffset: 7,
+            redoOffset: 7);
+      });
+
       test('removing a line with another style', () {
         verify(
             Delta()

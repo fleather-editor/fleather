@@ -124,16 +124,14 @@ class HistoryStack {
   /// end. The last line break is hence left out of the diff, and only its change
   /// in attributes is added.
   static Delta _diff(Delta from, Delta to) {
-    int lengthOf(Iterable<Operation> operations) =>
-        operations.fold(0, (length, op) => length + op.length);
+    final fromEnd = from.textLength - 1;
+    final toEnd = to.textLength - 1;
 
-    final fromEnd = lengthOf(from.toList()) - 1;
-    final toEnd = lengthOf(to.toList()) - 1;
-
-    final change = from.slice(0, fromEnd).diff(to.slice(0, toEnd));
-    final covered = lengthOf(change.toList().where((op) => !op.isInsert));
-    change.retain(fromEnd - covered);
-    return change.concat(from.slice(fromEnd).diff(to.slice(toEnd)))..trim();
+    // Changes excluding final line break
+    final body = from.slice(0, fromEnd).diff(to.slice(0, toEnd));
+    // Change in attributes of the final line break
+    final lineBreak = from.slice(fromEnd).diff(to.slice(toEnd));
+    return body.compose((Delta()..retain(toEnd)).concat(lineBreak));
   }
 
   /// Returns the current [_Change] to apply to current document to reach desired
