@@ -252,6 +252,33 @@ void main() {
       expect(toolbarTop.dy, greaterThan(90));
     });
 
+    testWidgets('deletes text in the frame that moves the keyboard',
+        (tester) async {
+      final controller = FleatherController(
+          document: ParchmentDocument.fromDelta(
+              Delta()..insert('one\ntwo\nthree\nfour five six\n')));
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: FleatherEditor(
+                  controller: controller, focusNode: focusNode))));
+      await tester.tapAt(tester.getTopLeft(find.byType(FleatherEditor)) +
+          const Offset(20, 45));
+      await tester.pump(const Duration(seconds: 1));
+      controller.updateSelection(
+          const TextSelection(baseOffset: 14, extentOffset: 27));
+      await tester.pump(const Duration(seconds: 1));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      controller.replaceText(14, 13, '',
+          selection: const TextSelection.collapsed(offset: 14));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     group('Selection overlay while the render tree is stale', () {
       late FleatherController controller;
       late ScrollController scrollController;

@@ -1499,6 +1499,18 @@ class RawEditorState extends EditorState
 
   bool _selectionOverlayUpdateScheduled = false;
 
+  /// Measures the selection once the render tree reflects the document.
+  void _scheduleSelectionOverlayUpdate() {
+    if (_selectionOverlayUpdateScheduled) return;
+    _selectionOverlayUpdateScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _selectionOverlayUpdateScheduled = false;
+      if (!mounted) return;
+      _updateOrDisposeSelectionOverlayIfNeeded();
+      _selectionOverlay?.updateMetrics();
+    });
+  }
+
   void _didChangeTextEditingValue() {
     _showCaretOnScreen();
     updateRemoteValueIfNeeded();
@@ -1520,15 +1532,7 @@ class RawEditorState extends EditorState
     // When a new document node is added or removed due to a line/block
     // insertion or deletion, we must wait for next frame the ensure the
     // RenderEditor's child list reflects the new document node structure
-    if (!_selectionOverlayUpdateScheduled) {
-      _selectionOverlayUpdateScheduled = true;
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        _selectionOverlayUpdateScheduled = false;
-        if (!mounted) return;
-        _updateOrDisposeSelectionOverlayIfNeeded();
-        _selectionOverlay?.updateMetrics();
-      });
-    }
+    _scheduleSelectionOverlayUpdate();
     _verticalSelectionUpdateAction.stopCurrentVerticalRunIfSelectionChanges();
   }
 
@@ -1717,9 +1721,7 @@ class RawEditorState extends EditorState
     }
     // Any metrics change (keyboard, rotation, window resize) can move the
     // selection, so measure it again once the new layout is available.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _selectionOverlay?.updateMetrics();
-    });
+    _scheduleSelectionOverlayUpdate();
     final bottomViewInset = View.of(context).viewInsets.bottom;
     if (_lastBottomViewInset != bottomViewInset) {
       if (_lastBottomViewInset < bottomViewInset) {
