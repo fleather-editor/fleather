@@ -1563,6 +1563,82 @@ void main() {
       });
     });
 
+    group('Text scaling', () {
+      Future<EditorSandBox> pumpScaledEditor(
+        WidgetTester tester,
+        ValueNotifier<TextScaler> textScaler,
+      ) async {
+        final text = [for (var i = 0; i < 30; i++) 'Line $i'].join('\n');
+        final editor = EditorSandBox(
+          tester: tester,
+          document: ParchmentDocument.fromJson([
+            {'insert': '$text\n'}
+          ]),
+          autofocus: true,
+          appBuilder: (context, child) => ValueListenableBuilder(
+            valueListenable: textScaler,
+            builder: (context, value, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: value),
+              child: child!,
+            ),
+          ),
+        );
+        addTearDown(textScaler.dispose);
+        await editor.pump();
+        return editor;
+      }
+
+      void expectCaretCoversLine(WidgetTester tester) {
+        final state = tester.state<RawEditorState>(find.byType(RawEditor));
+        final caret = state.renderEditor
+            .getLocalRectForCaret(const TextPosition(offset: 0));
+        final line = find.descendant(
+            of: find.byType(TextLine).first, matching: find.byType(RichText));
+        expect(caret.height, closeTo(tester.getSize(line).height, 1));
+      }
+
+      testWidgets('caret covers the scaled line', (tester) async {
+        await pumpScaledEditor(
+            tester, ValueNotifier(const TextScaler.linear(2)));
+        expectCaretCoversLine(tester);
+      });
+
+      testWidgets('caret follows changes of the text scaler', (tester) async {
+        final textScaler = ValueNotifier<TextScaler>(TextScaler.noScaling);
+        await pumpScaledEditor(tester, textScaler);
+        expectCaretCoversLine(tester);
+        textScaler.value = const TextScaler.linear(2);
+        await tester.pumpAndSettle();
+        expectCaretCoversLine(tester);
+      });
+
+      testWidgets('arrow down moves to the next line', (tester) async {
+        final editor = await pumpScaledEditor(
+            tester, ValueNotifier(const TextScaler.linear(2)));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(editor.selection.extentOffset, 'Line 0\n'.length);
+      });
+
+      testWidgets('page down moves the caret', (tester) async {
+        final editor = await pumpScaledEditor(
+            tester, ValueNotifier(const TextScaler.linear(2)));
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.pumpAndSettle();
+        // The caret moves by about a page, not to the end of the document.
+        final lines = find.byType(TextLine);
+        final lineExtent = tester.getTopLeft(lines.at(1)).dy -
+            tester.getTopLeft(lines.at(0)).dy;
+        final pageHeight = tester.getSize(find.byType(RawEditor)).height;
+        final line = editor.document
+            .toPlainText()
+            .substring(0, editor.selection.extentOffset)
+            .split('\n')
+            .length;
+        expect(line, closeTo(pageHeight / lineExtent, 1));
+      });
+    });
+
     group('Spell check', () {
       final spellCheckService = FakeSpellCheckService();
 

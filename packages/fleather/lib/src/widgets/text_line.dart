@@ -141,18 +141,20 @@ class _TextLineState extends State<TextLine> {
             text.style!,
             forceStrutHeight: !hasSpanEmbed,
           );
+    final textScaler = MediaQuery.textScalerOf(context);
     return RichTextProxy(
       textStyle: text.style!,
       textAlign: textAlign,
       strutStyle: strutStyle,
       locale: Localizations.maybeLocaleOf(context),
+      textScaler: textScaler,
       child: RichText(
         key: _richTextKey,
         text: text,
         textAlign: textAlign,
         strutStyle: strutStyle,
         textWidthBasis: widget.textWidthBasis,
-        textScaler: MediaQuery.textScalerOf(context),
+        textScaler: textScaler,
       ),
     );
   }
