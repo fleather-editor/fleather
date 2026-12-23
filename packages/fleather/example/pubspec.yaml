@@ -15,7 +15,8 @@ dependencies:
     sdk: flutter
   url_launcher: ^6.3.2
   image_picker: ^1.2.1
-  material_ui: ^1.0.1
+  material_ui:
+  cupertino_ui:
   fleather:
     path: ../
   parchment:
