@@ -246,7 +246,23 @@ class EditorTextSelectionOverlay {
     _selectionOverlay.markNeedsBuild();
   }
 
+  /// Selection endpoints in content coordinates (scroll offset not applied),
+  /// as of the last time they were measured.
+  List<TextSelectionPoint> get contentEndpoints => _contentEndpoints;
+  List<TextSelectionPoint> _contentEndpoints = const [];
+
+  /// The smallest of the line heights at both ends of the selection, as of the
+  /// last time they were measured.
+  double get smallestLineHeight => math.min(
+      _selectionOverlay.lineHeightAtStart, _selectionOverlay.lineHeightAtEnd);
+
+  List<TextSelectionPoint> _viewportEndpoints() => [
+        for (final e in _contentEndpoints)
+          TextSelectionPoint(e.point + renderObject.paintOffset, e.direction)
+      ];
+
   void _updateSelectionOverlay() {
+    _contentEndpoints = renderObject.getEndpointsForSelection(_selection);
     // Swap occurs when dragging start handle on Apple systems
     final isAppleSwapped =
         selectionDelegate.textEditingValue.selection.baseOffset >
@@ -272,19 +288,26 @@ class EditorTextSelectionOverlay {
           ? selectionDelegate.textEditingValue.selection.base
           : selectionDelegate.textEditingValue.selection.extent)
       // Update selection toolbar metrics.
-      ..selectionEndpoints = renderObject
-          .getEndpointsForSelection(_selection)
-          .map((e) => TextSelectionPoint(
-              e.point + renderObject.paintOffset, e.direction))
-          .toList()
+      ..selectionEndpoints = _viewportEndpoints()
       ..toolbarLocation = renderObject.lastSecondaryTapDownPosition;
   }
 
-  /// Causes the overlay to update its rendering.
+  /// Updates the overlay after the [renderObject] was scrolled.
   ///
-  /// This is intended to be called when the [renderObject] may have changed its
-  /// text metrics (e.g. because the text was scrolled).
+  /// Scrolling does not change text metrics, so this only applies the current
+  /// scroll offset to the last measured endpoints. It never looks up the
+  /// document in the render tree, which makes it safe to call when the document
+  /// has changed but the editor has not been rebuilt yet.
   void updateForScroll() {
+    _selectionOverlay.selectionEndpoints = _viewportEndpoints();
+    _selectionOverlay.markNeedsBuild();
+  }
+
+  /// Measures the selection again and rebuilds the overlay.
+  ///
+  /// Must only be called when the [renderObject] is laid out and reflects the
+  /// current document, e.g. in a post-frame callback.
+  void updateMetrics() {
     _updateSelectionOverlay();
     // This method may be called due to windows metrics changes. In that case,
     // non of the properties in _selectionOverlay will change, but a rebuild is
