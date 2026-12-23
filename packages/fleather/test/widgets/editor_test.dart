@@ -1625,7 +1625,17 @@ void main() {
             tester, ValueNotifier(const TextScaler.linear(2)));
         await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
         await tester.pumpAndSettle();
-        expect(editor.selection.extentOffset, greaterThan(0));
+        // The caret moves by about a page, not to the end of the document.
+        final lines = find.byType(TextLine);
+        final lineExtent = tester.getTopLeft(lines.at(1)).dy -
+            tester.getTopLeft(lines.at(0)).dy;
+        final pageHeight = tester.getSize(find.byType(RawEditor)).height;
+        final line = editor.document
+            .toPlainText()
+            .substring(0, editor.selection.extentOffset)
+            .split('\n')
+            .length;
+        expect(line, closeTo(pageHeight / lineExtent, 1));
       });
     });
 
