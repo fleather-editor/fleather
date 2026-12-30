@@ -365,6 +365,84 @@ void main() {
         });
       });
 
+      test('undo records the pending change first', () {
+        fakeAsync((async) {
+          controller.replaceText(0, 0, 'one',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration);
+          controller.replaceText(3, 0, ' two',
+              selection: const TextSelection.collapsed(offset: 7));
+          async.elapse(throttleDuration ~/ 5);
+
+          controller.undo();
+          expect(controller.document.toPlainText(), 'one\n');
+
+          // The canceled push must not alter history afterwards
+          async.elapse(throttleDuration);
+          controller.redo();
+          expect(controller.document.toPlainText(), 'one two\n');
+        });
+      });
+
+      test('redo records the pending change first', () {
+        fakeAsync((async) {
+          controller.replaceText(0, 0, 'one',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration);
+          controller.undo();
+          controller.replaceText(0, 0, 'two',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration ~/ 5);
+
+          // New change discards the undone one
+          controller.redo();
+          expect(controller.document.toPlainText(), 'two\n');
+          expect(controller.canRedo, isFalse);
+
+          controller.undo();
+          expect(controller.document.toPlainText(), '\n');
+        });
+      });
+
+      test('keeps recording changes after undoing a pending one', () {
+        fakeAsync((async) {
+          controller.replaceText(0, 0, 'one',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration ~/ 5);
+          controller.undo();
+          expect(controller.document.toPlainText(), '\n');
+
+          controller.replaceText(0, 0, 'two',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration);
+          controller.replaceText(3, 0, ' three',
+              selection: const TextSelection.collapsed(offset: 9));
+          async.elapse(throttleDuration);
+          controller.undo();
+          expect(controller.document.toPlainText(), 'two\n');
+        });
+      });
+
+      test('redoes a line added at the end', () {
+        fakeAsync((async) {
+          controller.replaceText(0, 0, 'one',
+              selection: const TextSelection.collapsed(offset: 3));
+          async.elapse(throttleDuration);
+          controller.replaceText(3, 0, '\n',
+              selection: const TextSelection.collapsed(offset: 4));
+          controller.replaceText(4, 0, 'two',
+              selection: const TextSelection.collapsed(offset: 7));
+          async.elapse(throttleDuration);
+
+          controller.undo();
+          expect(controller.document.toPlainText(), 'one\n');
+          controller.redo();
+          expect(controller.document.toPlainText(), 'one\ntwo\n');
+          expect(
+              controller.selection, const TextSelection.collapsed(offset: 7));
+        });
+      });
+
       test('undoes too many times', () {
         fakeAsync((async) {
           controller.compose(Delta()..insert('Hello world'));

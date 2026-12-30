@@ -48,6 +48,78 @@ void main() {
       var act = stack.undo();
       expect(act, Delta()..retain(5, {'b': null}));
     });
+
+    group('changes at the end of the document', () {
+      const h1 = {'heading': 1};
+      const ul = {'block': 'ul'};
+
+      void verify(Delta before, Delta after,
+          {required int undoOffset, required int redoOffset}) {
+        final controller =
+            FleatherController(document: ParchmentDocument.fromDelta(after));
+        final stack = HistoryStack(before)..push(after);
+
+        void apply(Delta change, Delta expected, int offset) {
+          controller.compose(change,
+              selection: HistoryStack.selectionFromDelta(change),
+              source: ChangeSource.history);
+          expect(controller.document.toDelta(), expected);
+          expect(controller.selection, TextSelection.collapsed(offset: offset));
+        }
+
+        apply(stack.undo()!, before, undoOffset);
+        apply(stack.redo()!, after, redoOffset);
+      }
+
+      test('adding a line', () {
+        verify(Delta()..insert('one\n'), Delta()..insert('one\ntwo\n'),
+            undoOffset: 3, redoOffset: 7);
+      });
+
+      test('removing a line', () {
+        verify(Delta()..insert('one\ntwo\n'), Delta()..insert('one\n'),
+            undoOffset: 7, redoOffset: 3);
+      });
+
+      test('adding an empty line', () {
+        verify(Delta()..insert('one\n'), Delta()..insert('one\n\n'),
+            undoOffset: 3, redoOffset: 4);
+      });
+
+      test('adding a line with another style', () {
+        verify(
+            Delta()
+              ..insert('one')
+              ..insert('\n', h1),
+            Delta()
+              ..insert('one')
+              ..insert('\n', h1)
+              ..insert('two')
+              ..insert('\n', ul),
+            undoOffset: 3,
+            redoOffset: 7);
+      });
+
+      test('changing only the style of the last line', () {
+        verify(
+            Delta()..insert('one\ntwo\n'),
+            Delta()
+              ..insert('one\ntwo')
+              ..insert('\n', h1),
+            undoOffset: 7,
+            redoOffset: 7);
+      });
+
+      test('removing a line with another style', () {
+        verify(
+            Delta()
+              ..insert('one\ntwo')
+              ..insert('\n', h1),
+            Delta()..insert('one\n'),
+            undoOffset: 7,
+            redoOffset: 3);
+      });
+    });
   });
 
   group('History widget', () {
