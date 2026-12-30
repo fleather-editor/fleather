@@ -1497,6 +1497,20 @@ class RawEditorState extends EditorState
     super.dispose();
   }
 
+  bool _selectionOverlayUpdateScheduled = false;
+
+  /// Measures the selection once the render tree reflects the document.
+  void _scheduleSelectionOverlayUpdate() {
+    if (_selectionOverlayUpdateScheduled) return;
+    _selectionOverlayUpdateScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _selectionOverlayUpdateScheduled = false;
+      if (!mounted) return;
+      _updateOrDisposeSelectionOverlayIfNeeded();
+      _selectionOverlay?.updateMetrics();
+    });
+  }
+
   void _didChangeTextEditingValue() {
     _showCaretOnScreen();
     updateRemoteValueIfNeeded();
@@ -1518,9 +1532,7 @@ class RawEditorState extends EditorState
     // When a new document node is added or removed due to a line/block
     // insertion or deletion, we must wait for next frame the ensure the
     // RenderEditor's child list reflects the new document node structure
-    SchedulerBinding.instance.addPersistentFrameCallback((timeStamp) {
-      _updateOrDisposeSelectionOverlayIfNeeded();
-    });
+    _scheduleSelectionOverlayUpdate();
     _verticalSelectionUpdateAction.stopCurrentVerticalRunIfSelectionChanges();
   }
 
@@ -1707,11 +1719,11 @@ class RawEditorState extends EditorState
     if (!mounted) {
       return;
     }
+    // Any metrics change (keyboard, rotation, window resize) can move the
+    // selection, so measure it again once the new layout is available.
+    _scheduleSelectionOverlayUpdate();
     final bottomViewInset = View.of(context).viewInsets.bottom;
     if (_lastBottomViewInset != bottomViewInset) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        _selectionOverlay?.updateForScroll();
-      });
       if (_lastBottomViewInset < bottomViewInset) {
         // Because the metrics change signal from engine will come here every frame
         // (on both iOS and Android). So we don't need to show caret with animation.
@@ -2114,6 +2126,15 @@ class RawEditorState extends EditorState
     if (renderEditor.lastSecondaryTapDownPosition != null) {
       return TextSelectionToolbarAnchors(
           primaryAnchor: renderEditor.lastSecondaryTapDownPosition!);
+    }
+    // The toolbar can be built before the render tree reflects the latest
+    // document, so use the metrics last measured by the overlay.
+    final overlay = _selectionOverlay;
+    if (overlay != null && overlay.contentEndpoints.isNotEmpty) {
+      return _textSelectionToolbarAnchorsFromSelection(
+          startGlyphHeight: overlay.smallestLineHeight,
+          endGlyphHeight: overlay.smallestLineHeight,
+          selectionEndpoints: overlay.contentEndpoints);
     }
     final selection = textEditingValue.selection;
     // Find the horizontal midpoint, just above the selected text.
