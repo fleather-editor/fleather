@@ -37,7 +37,10 @@ class _ParchmentMarkdownDecoder extends Converter<String, ParchmentDocument> {
     r'(`(?<inline_code_text>.+?)`)',
   );
 
-  static final _linkRegExp = RegExp(r'\[(.+?)\]\(([^)]+)\)');
+  // brackets within the text of a link have to be balanced
+  static final _linkRegExp = RegExp(
+    r'\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(([^)]+)\)',
+  );
   static final _ulRegExp = RegExp(r'^( *)[-*+] +(.*)');
   static final _olRegExp = RegExp(r'^( *)\d+[.)] +(.*)');
   static final _clRegExp = RegExp(r'^( *)- +\[( |x|X)\] +(.*)');
@@ -258,13 +261,27 @@ class _ParchmentMarkdownDecoder extends Converter<String, ParchmentDocument> {
     bool addNewLine,
     ParchmentStyle? outerStyle,
   ) {
-    var start = _handleStyles(span, delta, outerStyle);
-    span = span.substring(start);
+    final matches = [
+      ..._linkRegExp.allMatches(span),
+      ..._findStyles(span, outerStyle),
+    ]..sort((a, b) => a.start.compareTo(b.start));
 
-    if (span.isNotEmpty) {
-      start = _handleLinks(span, delta, outerStyle);
-      span = span.substring(start);
+    var start = 0;
+    for (final match in matches) {
+      // already handled as part of the surrounding style
+      if (match.start < start) continue;
+
+      if (match.start > start) {
+        delta.insert(span.substring(start, match.start), outerStyle?.toJson());
+      }
+      if (match.pattern == _linkRegExp) {
+        _handleLink(match, delta, outerStyle);
+      } else {
+        _handleStyle(span, match, delta, outerStyle);
+      }
+      start = match.end;
     }
+    span = span.substring(start);
 
     if (span.isNotEmpty) {
       if (addNewLine) {
@@ -277,68 +294,55 @@ class _ParchmentMarkdownDecoder extends Converter<String, ParchmentDocument> {
     }
   }
 
-  int _handleStyles(String span, Delta delta, ParchmentStyle? outerStyle) {
-    var start = 0;
-
+  Iterable<RegExpMatch> _findStyles(String span, ParchmentStyle? outerStyle) {
     // `**some code**`
     //  does not translate to
     // <code><strong>some code</code></strong>
     //  but to
     // <code>**code**</code>
     if (outerStyle?.contains(ParchmentAttribute.inlineCode) ?? false) {
-      return start;
+      return const [];
     }
 
-    final matches = _styleRegExp.allMatches(span);
-    for (final match in matches) {
-      if (match.start > start) {
-        if (span.substring(match.start - 1, match.start) == '[') {
-          delta.insert(
-            span.substring(start, match.start - 1),
-            outerStyle?.toJson(),
-          );
-          start = match.start -
-              1 +
-              _handleLinks(span.substring(match.start - 1), delta, outerStyle);
-          continue;
-        } else {
-          delta.insert(
-            span.substring(start, match.start),
-            outerStyle?.toJson(),
-          );
-        }
-      }
+    // A style can surround a link but cannot start or end within one, e.g. at
+    // an underscore of its URL. Mask links to keep them out of the search.
+    final masked = span.replaceAllMapped(
+      _linkRegExp,
+      (link) => 'x' * (link.end - link.start),
+    );
+    return _styleRegExp.allMatches(masked);
+  }
 
-      final String text;
-      final String styleTag;
-      if (match.namedGroup('italic_bold_text') != null) {
-        text = match.namedGroup('italic_bold_text')!;
-        styleTag = '${match.group(2)}${match.group(3)}';
-      } else if (match.namedGroup('bold_italic_text') != null) {
-        text = match.namedGroup('bold_italic_text')!;
-        styleTag = '${match.group(6)}${match.group(7)}';
-      } else if (match.namedGroup('bold_or_italic_text') != null) {
-        text = match.namedGroup('bold_or_italic_text')!;
-        styleTag = match.group(10)!;
-      } else if (match.namedGroup('strike_through_text') != null) {
-        text = match.namedGroup('strike_through_text')!;
-        styleTag = '~~';
-      } else {
-        assert(match.namedGroup('inline_code_text') != null);
-        text = match.namedGroup('inline_code_text')!;
-        styleTag = '`';
-      }
-      var newStyle = _fromStyleTag(styleTag);
+  void _handleStyle(
+    String span,
+    RegExpMatch match,
+    Delta delta,
+    ParchmentStyle? outerStyle,
+  ) {
+    final String styleTag;
+    if (match.namedGroup('italic_bold_text') != null) {
+      styleTag = '${match.group(2)}${match.group(3)}';
+    } else if (match.namedGroup('bold_italic_text') != null) {
+      styleTag = '${match.group(6)}${match.group(7)}';
+    } else if (match.namedGroup('bold_or_italic_text') != null) {
+      styleTag = match.group(10)!;
+    } else if (match.namedGroup('strike_through_text') != null) {
+      styleTag = '~~';
+    } else {
+      assert(match.namedGroup('inline_code_text') != null);
+      styleTag = '`';
+    }
+    var newStyle = _fromStyleTag(styleTag);
 
-      if (outerStyle != null) {
-        newStyle = newStyle.mergeAll(outerStyle);
-      }
-
-      _handleSpan(text, delta, false, newStyle);
-      start = match.end;
+    if (outerStyle != null) {
+      newStyle = newStyle.mergeAll(outerStyle);
     }
 
-    return start;
+    final text = span.substring(
+      match.start + styleTag.length,
+      match.end - styleTag.length,
+    );
+    _handleSpan(text, delta, false, newStyle);
   }
 
   ParchmentStyle _fromStyleTag(String styleTag) {
@@ -376,29 +380,23 @@ class _ParchmentMarkdownDecoder extends Converter<String, ParchmentDocument> {
     return ParchmentStyle().put(ParchmentAttribute.italic);
   }
 
-  int _handleLinks(String span, Delta delta, ParchmentStyle? outerStyle) {
-    var start = 0;
+  void _handleLink(
+    RegExpMatch match,
+    Delta delta,
+    ParchmentStyle? outerStyle,
+  ) {
+    final text = match.group(1)!;
+    final href = match.group(2)!;
+    final newStyle = (outerStyle ?? ParchmentStyle()).put(
+      ParchmentAttribute.link.fromString(href),
+    );
 
-    final matches = _linkRegExp.allMatches(span);
-    for (final match in matches) {
-      if (match.start > start) {
-        delta.insert(span.substring(start, match.start)); //, outerStyle);
-      }
-
-      final text = match.group(1);
-      final href = match.group(2);
-      if (text == null || href == null) {
-        return start;
-      }
-      final newStyle = (outerStyle ?? ParchmentStyle()).put(
-        ParchmentAttribute.link.fromString(href),
-      );
-
+    if (text == href) {
+      // the text is a URL too, it has no styles
+      delta.insert(text, newStyle.toJson());
+    } else {
       _handleSpan(text, delta, false, newStyle);
-      start = match.end;
     }
-
-    return start;
   }
 }
 

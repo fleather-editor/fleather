@@ -299,6 +299,108 @@ void main() {
       expect(delta.length, 5);
     });
 
+    test('link before style', () {
+      final markdown = 'Read [this](https://github.com) **now**\n\n';
+      final document = parchmentMarkdown.decode(markdown);
+      final delta = document.toDelta();
+
+      expect(delta.elementAt(0).data, 'Read ');
+      expect(delta.elementAt(1).data, 'this');
+      expect(delta.elementAt(1).attributes, {'a': 'https://github.com'});
+      expect(delta.elementAt(2).data, ' ');
+      expect(delta.elementAt(3).data, 'now');
+      expect(delta.elementAt(3).attributes, {'b': true});
+
+      final andBack = parchmentMarkdown.encode(document);
+      expect(andBack, markdown);
+    });
+
+    test('link after text in brackets', () {
+      final markdown =
+          'The `[cache]` is [optional] see [docs](https://github.com)\n\n';
+      final document = parchmentMarkdown.decode(markdown);
+      final delta = document.toDelta();
+
+      expect(delta.elementAt(1).data, '[cache]');
+      expect(delta.elementAt(1).attributes, {'c': true});
+      expect(delta.elementAt(2).data, ' is [optional] see ');
+      expect(delta.elementAt(3).data, 'docs');
+      expect(delta.elementAt(3).attributes, {'a': 'https://github.com'});
+
+      final andBack = parchmentMarkdown.encode(document);
+      expect(andBack, markdown);
+    });
+
+    test('link with style characters in URL', () {
+      void runFor(String markdown, Map<String, dynamic> style, String url) {
+        final document = parchmentMarkdown.decode(markdown);
+        final delta = document.toDelta();
+
+        expect(delta.elementAt(0).data, 'See ');
+        expect(delta.elementAt(1).data, 'docs');
+        expect(delta.elementAt(1).attributes, {...style, 'a': url});
+        expect(document.toPlainText(), 'See docs here\n');
+
+        final andBack = parchmentMarkdown.encode(document);
+        expect(andBack, markdown);
+      }
+
+      runFor(
+        'See [docs](https://github.com/my_page_name) here\n\n',
+        {},
+        'https://github.com/my_page_name',
+      );
+      runFor(
+        'See [docs](https://github.com/*.dart?a=*) here\n\n',
+        {},
+        'https://github.com/*.dart?a=*',
+      );
+      runFor(
+        '_See [docs](https://github.com/my_page) here_\n\n',
+        {'i': true},
+        'https://github.com/my_page',
+      );
+      runFor(
+        '**See [docs](https://github.com/my_page_name) here**\n\n',
+        {'b': true},
+        'https://github.com/my_page_name',
+      );
+    });
+
+    test('link with URL as text', () {
+      final url = 'https://github.com/my_page_name';
+      final markdown = '[$url]($url)\n\n';
+      final document = parchmentMarkdown.decode(markdown);
+      final delta = document.toDelta();
+
+      expect(delta.elementAt(0).data, url);
+      expect(delta.elementAt(0).attributes, {'a': url});
+      expect(delta.length, 2);
+
+      final andBack = parchmentMarkdown.encode(document);
+      expect(andBack, markdown);
+    });
+
+    test('multiple styles within and after link', () {
+      final markdown =
+          '[**a** b **c**](https://github.com/1) _d_ [e](https://github.com/2)';
+      final delta = parchmentMarkdown.decode(markdown).toDelta();
+      final link = {'a': 'https://github.com/1'};
+
+      expect(
+        delta,
+        Delta()
+          ..insert('a', {'b': true, ...link})
+          ..insert(' b ', link)
+          ..insert('c', {'b': true, ...link})
+          ..insert(' ')
+          ..insert('d', {'i': true})
+          ..insert(' ')
+          ..insert('e', {'a': 'https://github.com/2'})
+          ..insert('\n'),
+      );
+    });
+
     test('inline code only', () {
       final markdown = 'This is `some code` that works\n';
       final delta = parchmentMarkdown.decode(markdown).toDelta();
